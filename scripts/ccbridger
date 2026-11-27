@@ -396,9 +396,16 @@ def answer_decision(qs, picks):
 
 
 # ---------------------------------------------------------------- hook side
+def api_billed(env):
+    """True for sessions without Remote Control, i.e. billed by API usage, not a Claude subscription:
+    Bedrock / Vertex / Foundry, an API key or token, or a gateway (Free Claude Code, LiteLLM, ...)."""
+    base = env.get("ANTHROPIC_BASE_URL", "").rstrip("/")
+    return any(env.get(v) for v in THIRD_PARTY + ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")) or \
+        base not in ("", "https://api.anthropic.com")
+
+
 def hook(*flags):
-    if "--bedrock-only" in flags and not os.environ.get("CCB_ALL") and \
-            not any(os.environ.get(v) for v in THIRD_PARTY):
+    if "--bedrock-only" in flags and not os.environ.get("CCB_ALL") and not api_billed(os.environ):
         return  # plugin / global install: sessions on a Claude login already have Remote Control
     ev = json.load(sys.stdin)
     sid, d = ev["session_id"], sdir(ev["session_id"])
@@ -639,7 +646,8 @@ def selftest():
     json.dump({"relay": False}, open(home + "/ccbridger/config.json", "w"))  # never start a real relay
     json.dump({"pid": os.getpid(), "sessionId": "test-sid", "cwd": "/x/demo", "status": "idle"},
               open(home + "/sessions/1.json", "w"))
-    env = {k: v for k, v in os.environ.items() if k not in THIRD_PARTY + ("CLAUDE_CONFIG_DIR", "CCB_ALL")}
+    env = {k: v for k, v in os.environ.items()
+           if k not in THIRD_PARTY + ("CLAUDE_CONFIG_DIR", "CCB_ALL") and not k.startswith("ANTHROPIC_")}
     env.update(CCB_HOME=home, CCB_RELAY_AFTER="9999")
 
     def run(*a, stdin=None):
@@ -670,6 +678,9 @@ def selftest():
 
     g = run("hook", "--bedrock-only", stdin=dict(perm, tool_name="Bash", tool_input={}))
     assert g.wait(5) == 0 and g.stdout.read() == ""  # not a third-party session: bridge stays out
+    assert not api_billed({}) and not api_billed({"ANTHROPIC_BASE_URL": "https://api.anthropic.com/"})
+    assert all(map(api_billed, ({"CLAUDE_CODE_USE_BEDROCK": "1"}, {"ANTHROPIC_API_KEY": "k"},
+                                {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8082", "ANTHROPIC_AUTH_TOKEN": "t"})))
 
     renv = dict(env, CCB_TARGET="test-sid")  # the relay must never forward ccb's own posts, pasted or not
     for text, forwarded in (('<pasted_content id="a1">\n📨 Reply · demo\n\nhi\n</pasted_content id="a1">', False),
