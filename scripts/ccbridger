@@ -237,14 +237,14 @@ def notify(sid, proj, title, body):
 
 
 def relay_title(sid, tool, inp, proj):
-    """'Approval - <topic> - <project>': topic = question header / command description / session title."""
+    """'ccb·<source> - <topic> - <project>': topic = question header / command description / session title."""
     topic = ((inp.get("questions") or [{}])[0].get("header") if tool == "AskUserQuestion"
              else inp.get("description"))
     if not topic:
         for line in open(transcript(sid)) if transcript(sid) else []:
             if '"ai-title"' in line:
                 topic = json.loads(line).get("aiTitle") or topic
-    return "%s - %s - %s" % (T["title"], short(" ".join((topic or tool or "?").split()), 48), proj)
+    return "%s - %s - %s" % (prefix(sid), short(" ".join((topic or tool or "?").split()), 48), proj)
 
 
 def relay_start(sid, tool, inp, cwd, owner=None):
@@ -309,7 +309,7 @@ def relay_post(sid, msg, title=None, create=True):
     settings = json.dumps({"agentPushNotifEnabled": True, "hooks": {
         "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": me + "relay"}]}],
         "UserPromptSubmit": [{"hooks": [{"type": "command", "command": me + "relay-in"}]}]}})
-    title = title or "%s - %s" % (T["title"], os.path.basename(live().get(sid, {}).get("cwd", "")))
+    title = title or "%s - %s" % (prefix(sid), os.path.basename(live().get(sid, {}).get("cwd", "")))
     # the relay must run on the user's own Claude login, not on the bridged session's provider,
     # and without the user's plugins, hooks and MCP servers: only the two hooks passed here
     # ANTHROPIC_* / CLAUDE_CONFIG_DIR also come from gateway launchers (Free Claude Code, LiteLLM),
@@ -396,6 +396,22 @@ def answer_decision(qs, picks):
 
 
 # ---------------------------------------------------------------- hook side
+def source(env):
+    """Short tag for the phone title: who serves the session and whether an agent opened it.
+    CCB_TAG names it explicitly (e.g. FCC); otherwise Bedrock / Vertex / Foundry / API / Gateway.
+    Sessions started headless (claude -p, the Agent SDK) get '·agent'."""
+    tag = env.get("CCB_TAG") or next((v.rsplit("_", 1)[1].title() for v in THIRD_PARTY if env.get(v)), "") or \
+        ("API" if env.get("ANTHROPIC_API_KEY") else "Gateway" if api_billed(env) else "")
+    if env.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
+        tag += "·agent"
+    return "ccb" + ("·" + tag if tag else "")
+
+
+def prefix(sid):
+    """'ccb·FCC' etc., recorded by the session's own hook (its env), read back by `ccb open/ask`."""
+    return read(os.path.join(ROOT, os.path.basename(sid), "tag"), "ccb")
+
+
 def api_billed(env):
     """True for sessions without Remote Control, i.e. billed by API usage, not a Claude subscription:
     Bedrock / Vertex / Foundry, an API key or token, or a gateway (Free Claude Code, LiteLLM, ...)."""
@@ -409,6 +425,8 @@ def hook(*flags):
         return  # plugin / global install: sessions on a Claude login already have Remote Control
     ev = json.load(sys.stdin)
     sid, d = ev["session_id"], sdir(ev["session_id"])
+    if not os.path.exists(d + "/tag"):
+        write(d + "/tag", source(os.environ))
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
 
     if ev.get("hook_event_name") == "PermissionRequest":
@@ -455,7 +473,7 @@ def hook(*flags):
         write(d + "/announced", "1")  # first prompt of a session: tell the phone what it is working on
         relay_post(sid, "%s · %s\n\n**%s:** %s\n\n%s" % (T["started"], proj, T["first"], short(topic, 900),
                                                           T["working"]),
-                   "%s - %s - %s" % (T["title"], short(topic, 48), proj))
+                   "%s - %s - %s" % (prefix(sid), short(topic, 48), proj))
     elif name == "Stop" and (mirror or os.path.exists(d + "/forward")):
         rm(d + "/forward")  # end of a turn: show the final message in the relay conversation
         text = ev.get("last_assistant_message") or last_text(ev.get("transcript_path"))
@@ -585,7 +603,7 @@ def cmd_ask(key):
     if not p:
         sys.exit("nothing pending: " + sid[:8])
     relay_start(sid, p["tool"], p["input"] or {}, info.get("cwd", ""))
-    print("asked in the Claude app: '%s - … - %s'" % (T["title"], os.path.basename(info.get("cwd", ""))))
+    print("asked in the Claude app: '%s - … - %s'" % (prefix(sid), os.path.basename(info.get("cwd", ""))))
 
 
 def cmd_open(key):
@@ -678,6 +696,9 @@ def selftest():
 
     g = run("hook", "--bedrock-only", stdin=dict(perm, tool_name="Bash", tool_input={}))
     assert g.wait(5) == 0 and g.stdout.read() == ""  # not a third-party session: bridge stays out
+    assert source({"CCB_TAG": "FCC", "ANTHROPIC_BASE_URL": "http://x", "CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}) \
+        == "ccb·FCC·agent" and source({"CLAUDE_CODE_USE_BEDROCK": "1"}) == "ccb·Bedrock"
+    assert source({"ANTHROPIC_BASE_URL": "http://x", "ANTHROPIC_AUTH_TOKEN": "t"}) == "ccb·Gateway"
     assert not api_billed({}) and not api_billed({"ANTHROPIC_BASE_URL": "https://api.anthropic.com/"})
     assert all(map(api_billed, ({"CLAUDE_CODE_USE_BEDROCK": "1"}, {"ANTHROPIC_API_KEY": "k"},
                                 {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8082", "ANTHROPIC_AUTH_TOKEN": "t"})))

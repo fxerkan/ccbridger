@@ -19,7 +19,7 @@ with no server, no open ports and no extra account. One Python file, standard li
  terminal (API provider)                    your Mac / Linux box                    your phone
 ┌────────────────────┐  hooks   ┌──────────────────────────────┐  Remote   ┌──────────────────────┐
 │ claude             │ ───────▶ │ ~/.claude/ccbridger (files)  │  Control  │ Claude app           │
-│ Bedrock · Vertex · │ ◀─────── │ relay session (your Claude   │ ◀───────▶ │ "Approval - deploy   │
+│ Bedrock · Vertex · │ ◀─────── │ relay session (your Claude   │ ◀───────▶ │ "ccb·Bedrock - deploy│
 │ Foundry            │ decision │ login, AskUserQuestion only) │           │  - my-project"       │
 └────────────────────┘          └──────────────────────────────┘           └──────────────────────┘
 ```
@@ -53,8 +53,11 @@ detected the same way, but have not been exercised with live sessions yet — re
   along and know when it is waiting for you. Each of these also sends a **push notification through the
   Claude app itself** (the relay calls Claude Code's `PushNotification` tool). Turn this off with
   `"mirror": false`.
-- **One conversation per session**, titled by topic (`Approval - Prod upgrade - my-project`), so the
+- **One conversation per session**, titled by source and topic (`ccb·Bedrock - Prod upgrade - my-project`), so the
   history of what was asked and what you answered stays readable.
+  The tag after `ccb·` says who serves the session: `Bedrock`, `Vertex`, `Foundry`, `API` (API key),
+  `Gateway` (`ANTHROPIC_BASE_URL`), or whatever the launcher sets in `CCB_TAG` (e.g. `FCC`); sessions
+  started headless by an agent or script (`claude -p`, Agent SDK) add `·agent`.
 - **A CLI for everything else**: `ccb ls`, `ccb show`, `ccb send`, `ccb ok`, `ccb no`, `ccb answer`.
 
 ## Requirements
