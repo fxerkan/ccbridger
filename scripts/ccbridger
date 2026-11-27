@@ -30,6 +30,11 @@ try:
     CFG = json.load(open(HOME + "/ccbridger/config.json"))
 except (OSError, ValueError):
     CFG = {}
+# Claude Code config dirs whose session registry and transcripts ccb reads: ~/.claude, plus the
+# CLAUDE_CONFIG_DIR of the calling session and config.json "config_dirs" (isolated launchers such
+# as Free Claude Code keep their own config dir, and `ccb ls` from a plain shell must see them too)
+DIRS = list(dict.fromkeys([HOME] + [os.path.expanduser(p) for p in
+                                    [os.environ.get("CLAUDE_CONFIG_DIR", "")] + CFG.get("config_dirs", []) if p]))
 # seconds a request may wait locally before it is relayed to the phone
 RELAY_AFTER = float(os.environ.get("CCB_RELAY_AFTER", CFG.get("relay_after", 15)))
 
@@ -105,7 +110,7 @@ def alive(pid):
 def live():
     """Live sessions from Claude Code's own registry: {session_id: info}."""
     out = {}
-    for f in glob.glob(HOME + "/sessions/*.json"):
+    for f in [f for h in DIRS for f in glob.glob(h + "/sessions/*.json")]:
         try:
             d = json.load(open(f))
             if alive(d["pid"]):
@@ -162,7 +167,7 @@ def pending(sid):
 
 
 def transcript(sid):
-    return (glob.glob(HOME + "/projects/*/" + sid + ".jsonl") or [""])[0]
+    return ([f for h in DIRS for f in glob.glob(h + "/projects/*/" + sid + ".jsonl")] or [""])[0]
 
 
 def status_block(sid):
@@ -307,7 +312,11 @@ def relay_post(sid, msg, title=None, create=True):
     title = title or "%s - %s" % (T["title"], os.path.basename(live().get(sid, {}).get("cwd", "")))
     # the relay must run on the user's own Claude login, not on the bridged session's provider,
     # and without the user's plugins, hooks and MCP servers: only the two hooks passed here
-    cmd = ("env %s -u ANTHROPIC_MODEL -u ANTHROPIC_BASE_URL -u AWS_BEARER_TOKEN_BEDROCK "
+    # ANTHROPIC_* / CLAUDE_CONFIG_DIR also come from gateway launchers (Free Claude Code, LiteLLM),
+    # inherited when such a session started the tmux server
+    cmd = ("for v in $(env | sed -n 's/^\\(ANTHROPIC_[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset $v; done; "
+           "exec env %s -u AWS_BEARER_TOKEN_BEDROCK -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST "
+           "-u CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY "
            "claude --model %s --tools AskUserQuestion PushNotification --setting-sources project --strict-mcp-config --settings %s --append-system-prompt %s "
            '-n %s --remote-control %s "$(cat %s)"' % ((" ".join("-u " + v for v in THIRD_PARTY),) + tuple(map(
                shlex.quote, (CFG.get("relay_model", "haiku"), settings, RELAY_SYSTEM, title, title, pf)))))
@@ -630,7 +639,7 @@ def selftest():
     json.dump({"relay": False}, open(home + "/ccbridger/config.json", "w"))  # never start a real relay
     json.dump({"pid": os.getpid(), "sessionId": "test-sid", "cwd": "/x/demo", "status": "idle"},
               open(home + "/sessions/1.json", "w"))
-    env = {k: v for k, v in os.environ.items() if k not in THIRD_PARTY}
+    env = {k: v for k, v in os.environ.items() if k not in THIRD_PARTY + ("CLAUDE_CONFIG_DIR", "CCB_ALL")}
     env.update(CCB_HOME=home, CCB_RELAY_AFTER="9999")
 
     def run(*a, stdin=None):

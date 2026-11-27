@@ -80,7 +80,10 @@ That is the whole setup. The plugin brings its hooks and the `ccb` skill, so in 
 Vertex or Foundry; sessions on a Claude login are left alone because they already have Remote Control.
 Restart the sessions you want bridged. Update later with `claude plugin update ccbridger@fxerkan`.
 
-Set `CCB_ALL=1` in a session's environment to bridge it whatever provider it uses. To type `ccb` commands
+Set `CCB_ALL=1` in a session's environment to bridge it whatever provider it uses. That is also how to bridge sessions behind an
+Anthropic-compatible gateway (`ANTHROPIC_BASE_URL`, e.g. Free Claude Code or LiteLLM): export it in the launcher.
+If the launcher uses its own `CLAUDE_CONFIG_DIR`, list that directory in `config.json` as
+`"config_dirs": ["~/.my-config"]` so `ccb ls` from a plain shell sees those sessions too. To type `ccb` commands
 in your own shell as well, link the script from a clone as shown below (skip the `ccb install` line).
 
 ### Manually, from a clone
